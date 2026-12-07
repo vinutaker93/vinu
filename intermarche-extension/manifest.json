@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Intermarché – Création de compte assistée",
+  "version": "1.0",
+  "description": "Remplit le formulaire de création de compte Intermarché avec les infos que vous saisissez et récupère le numéro de carte de fidélité.",
+  "permissions": ["storage", "activeTab"],
+  "host_permissions": ["https://www.intermarche.com/*", "https://itmconnect.intermarche.com/*"],
+  "action": { "default_popup": "popup.html" },
+  "content_scripts": [{
+    "matches": ["https://www.intermarche.com/*", "https://itmconnect.intermarche.com/*"],
+    "js": ["content.js"],
+    "all_frames": true,
+    "run_at": "document_idle"
+  }]
+}

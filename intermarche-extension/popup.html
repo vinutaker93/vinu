@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8">
+<style>
+body{font-family:system-ui,sans-serif;width:300px;padding:12px;margin:0}
+h3{margin:0 0 8px;color:#e2001a}
+label{display:block;font-size:12px;margin-top:8px;font-weight:600}
+input{width:100%;box-sizing:border-box;padding:6px;border:1px solid #ccc;border-radius:6px}
+button{margin-top:12px;width:100%;padding:8px;border:0;border-radius:6px;background:#e2001a;color:#fff;font-weight:700;cursor:pointer}
+button.sec{background:#555;margin-top:6px}
+#status{margin-top:10px;font-size:12px;white-space:pre-wrap}
+#card{margin-top:6px;font-size:15px;font-weight:700;word-break:break-all}
+</style></head><body>
+<h3>Création compte Intermarché</h3>
+<label>E-mail</label><input id="email" type="email">
+<label>Mot de passe</label><input id="password" type="text">
+<label>Prénom</label><input id="firstname">
+<label>Nom</label><input id="lastname">
+<label>Date de naissance (JJ/MM/AAAA)</label><input id="birth" placeholder="01/02/1990">
+<button id="go">Lancer</button>
+<button id="stop" class="sec">Arrêter</button>
+<div id="status"></div>
+<div id="card"></div>
+<script src="popup.js"></script>
+</body></html>
