@@ -29,3 +29,4 @@ $("stop").onclick = () => chrome.storage.local.set({ running: false, status: "Ar
 $("diag").onclick = () => chrome.storage.local.set({ dumpReq: Date.now() });
 $("copy").onclick = () => { $("logs").select(); navigator.clipboard.writeText($("logs").value); $("status").textContent = "Logs copiés"; };
 $("clear").onclick = () => chrome.storage.local.set({ logs: [] });
+document.getElementById("ver").textContent = "v" + chrome.runtime.getManifest().version;
