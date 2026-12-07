@@ -76,6 +76,17 @@
     return null;
   }
 
+  // Texte du libellé d'un interrupteur (plus grand ancêtre ne contenant que lui)
+  function labelText(sw) {
+    let e = sw, t = "";
+    for (let k = 0; k < 5 && e; k++, e = e.parentElement) {
+      if (e.querySelectorAll("input[type=checkbox],[role=switch],[role=checkbox]").length > 1) break;
+      t = norm(e.textContent);
+    }
+    return t;
+  }
+  const isOn = (s) => s.checked === true || s.getAttribute("aria-checked") === "true";
+  const switches = () => deepAll("input[type=checkbox],[role=switch],[role=checkbox]");
   function snapshot(tag) {
     const inputs = deepAll("input").filter((i) => inView(i, true)).map((i) => ({ type: i.type, name: i.name, ph: i.placeholder, val: i.type === "password" ? "***" : i.value, checked: i.checked }));
     const btns = deepAll(BTN).filter((b) => inView(b)).map((b) => norm(b.textContent).slice(0, 35) + (b.disabled ? "(disabled)" : "")).filter(Boolean).slice(0, 15);
@@ -98,19 +109,28 @@
       await log("FIN. carte=" + card);
       return;
     }
-    if (has(/^recevez les offres/)) { go("Offres : Valider"); if (await click(/^valider$/)) act(); return; }
+    if (has(/^recevez les offres/)) {
+      go("Offres : tout décocher puis Valider");
+      // SMS/Email/Courrier doivent rester désactivés (le SMS rend le téléphone obligatoire)
+      for (const sw of switches()) {
+        if (isOn(sw) && /email|sms|courrier|telephone mobile|pixels/.test(labelText(sw))) {
+          sw.click(); await log("désactivé: " + labelText(sw).slice(0, 30)); await sleep(350);
+        }
+      }
+      if (switches().some((sw) => isOn(sw) && /email|sms|courrier|telephone mobile|pixels/.test(labelText(sw)))) { act(); return; }
+      if (await click(/^valider$/)) act();
+      return;
+    }
 
     if (has(/^creer une carte de fidelite/)) {
       go("Carte : conditions");
       const c = findCard(); if (c) await chrome.storage.local.set({ card: c });
-      // uniquement les interrupteurs affichés à l'écran (2 attendus)
-      const sw = deepAll("input[type=checkbox],[role=switch],[role=checkbox]").filter((s) => inView(s, true));
-      for (const s of sw) {
-        const on = s.checked === true || s.getAttribute("aria-checked") === "true";
-        if (!on) { (s.closest("label") || s).click(); await log("interrupteur activé"); await sleep(350); }
+      // uniquement les 2 interrupteurs : tickets de caisse + conditions générales
+      const sw = switches().filter((x) => /tickets de caisse|adhere au programme|conditions generales/.test(labelText(x)));
+      for (const x of sw) {
+        if (!isOn(x)) { (x.closest("label") || x).click(); await log("activé: " + labelText(x).slice(0, 30)); await sleep(350); }
       }
-      const allOn = sw.length >= 2 && sw.every((s) => s.checked === true || s.getAttribute("aria-checked") === "true");
-      if (!allOn) { await log("interrupteurs: " + sw.length + " trouvés, pas tous activés"); act(); return; }
+      if (sw.length < 2 || !sw.every(isOn)) { await log("interrupteurs carte: " + sw.length + " trouvés, pas tous activés"); act(); return; }
       if (await click(/^suivant$/)) act();
       return;
     }
