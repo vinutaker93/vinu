@@ -1,15 +1,16 @@
 const F = ["email", "password", "firstname", "lastname", "birth"];
 const $ = (id) => document.getElementById(id);
 
-chrome.storage.local.get(["data", "status", "card"], (s) => {
+chrome.storage.local.get(["data", "status", "card", "logs"], (s) => {
   F.forEach((k) => ($(k).value = (s.data && s.data[k]) || ""));
   render(s);
 });
 chrome.storage.onChanged.addListener(() =>
-  chrome.storage.local.get(["status", "card"], render));
+  chrome.storage.local.get(["status", "card", "logs"], render));
 
 function render(s) {
   $("status").textContent = s.status || "";
+  $("logs").value = (s.logs || []).join("\n");
   $("card").textContent = s.card ? "Carte : " + s.card : "";
 }
 
@@ -25,3 +26,6 @@ $("go").onclick = () => {
   });
 };
 $("stop").onclick = () => chrome.storage.local.set({ running: false, status: "Arrêté" });
+$("diag").onclick = () => chrome.storage.local.set({ dumpReq: Date.now() });
+$("copy").onclick = () => { $("logs").select(); navigator.clipboard.writeText($("logs").value); $("status").textContent = "Logs copiés"; };
+$("clear").onclick = () => chrome.storage.local.set({ logs: [] });

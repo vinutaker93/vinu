@@ -3,10 +3,28 @@
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const vis = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
   const norm = (s) => (s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim();
-  const setStatus = (status) => chrome.storage.local.set({ status });
+  function deepAll(sel, root = document) {
+    const out = [...root.querySelectorAll(sel)];
+    for (const el of root.querySelectorAll("*")) if (el.shadowRoot) out.push(...deepAll(sel, el.shadowRoot));
+    return out;
+  }
+  const FRAME = window === window.top ? "top" : "iframe";
+  async function log(msg) {
+    const { logs = [] } = await chrome.storage.local.get("logs");
+    logs.push(new Date().toISOString().slice(11, 23) + " [" + FRAME + " " + location.host + "] " + msg);
+    await chrome.storage.local.set({ logs: logs.slice(-400) });
+  }
+  function snapshot(tag) {
+    const inputs = deepAll("input").map((i) => ({ type: i.type, ph: i.placeholder, name: i.name, id: i.id, vis: vis(i), checked: i.checked }));
+    const btns = deepAll("button,[role=button],[role=switch],a").filter(vis).map((b) => norm(b.textContent).slice(0, 40) + (b.disabled ? " (disabled)" : "")).slice(0, 30);
+    const shadows = [...document.querySelectorAll("*")].filter((e) => e.shadowRoot).length;
+    return log(tag + " url=" + location.href.slice(0, 120) + "\n  shadowRoots=" + shadows + " iframes=" + document.querySelectorAll("iframe").length +
+      "\n  inputs=" + JSON.stringify(inputs) + "\n  boutons=" + JSON.stringify(btns) + "\n  texte=" + JSON.stringify(pageText().slice(0, 400)));
+  }
+  const setStatus = (status) => { chrome.storage.local.set({ status }); log("STATUS " + status); };
 
   function input(test) {
-    return [...document.querySelectorAll("input")].find((i) => vis(i) && test(i));
+    return deepAll("input").find((i) => vis(i) && test(i));
   }
   const ph = (re) => (i) => re.test(norm(i.placeholder + " " + (i.getAttribute("aria-label") || "") + " " + i.name + " " + i.id));
 
@@ -27,7 +45,7 @@
 
   // Plus petit élément visible dont le texte correspond
   function byText(re, sel = "button,a,[role=button],[role=link],[role=option],label,div,span,p") {
-    const c = [...document.querySelectorAll(sel)].filter((e) => vis(e) && re.test(norm(e.textContent)));
+    const c = deepAll(sel).filter((e) => vis(e) && re.test(norm(e.textContent)));
     c.sort((a, b) => a.textContent.length - b.textContent.length);
     return c[0];
   }
@@ -37,13 +55,14 @@
   }
   const clickable = (re) => {
     const e = byText(re);
-    if (!e) return false;
+    if (!e) { log("bouton introuvable: " + re); return false; }
     const t = e.closest("button,a,[role=button],[role=link]") || e;
     if (t.disabled || t.getAttribute("aria-disabled") === "true") return false;
     t.click();
+    log("clic sur: " + norm(t.textContent).slice(0, 40));
     return true;
   };
-  const pageText = () => norm(document.body ? document.body.innerText : "");
+  const pageText = () => norm((document.body ? document.body.innerText : "") + " " + deepAll("*").filter((e) => e.shadowRoot).map((e) => e.shadowRoot.textContent).join(" "));
 
   function findCard() {
     const re = /\b\d{13,19}\b/;
@@ -61,7 +80,7 @@
   }
 
   async function toggleAll() {
-    const sw = [...document.querySelectorAll("input[type=checkbox],[role=switch],[role=checkbox]")];
+    const sw = deepAll("input[type=checkbox],[role=switch],[role=checkbox]");
     for (const s of sw) {
       const on = s.checked === true || s.getAttribute("aria-checked") === "true";
       if (!on) { s.click(); await sleep(300); }
@@ -137,11 +156,18 @@
     }
   }
 
+  window.addEventListener("error", (e) => log("window.error " + e.message));
+  chrome.storage.onChanged.addListener((c) => { if (c.dumpReq) snapshot("DIAGNOSTIC"); });
+  let lastSnap = 0;
   let busy = false;
   setInterval(async () => {
     if (busy) return;
     busy = true;
-    try { await step(); } catch (e) { setStatus("Erreur : " + e.message); }
+    try {
+      await step();
+      const st = await chrome.storage.local.get("running");
+      if (st.running && Date.now() - lastSnap > 5000) { lastSnap = Date.now(); await snapshot("tick"); }
+    } catch (e) { setStatus("Erreur : " + e.message); }
     busy = false;
   }, 1200);
 })();
