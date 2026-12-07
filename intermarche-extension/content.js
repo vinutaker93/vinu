@@ -17,16 +17,37 @@
   function snapshot(tag) {
     const inputs = deepAll("input").map((i) => ({ type: i.type, ph: i.placeholder, name: i.name, id: i.id, vis: vis(i), checked: i.checked }));
     const btns = deepAll("button,[role=button],[role=switch],a").filter(vis).map((b) => norm(b.textContent).slice(0, 40) + (b.disabled ? " (disabled)" : "")).slice(0, 30);
-    const shadows = [...document.querySelectorAll("*")].filter((e) => e.shadowRoot).length;
-    return log(tag + " url=" + location.href.slice(0, 120) + "\n  shadowRoots=" + shadows + " iframes=" + document.querySelectorAll("iframe").length +
+    const sc = scope(); const shadows = [...document.querySelectorAll("*")].filter((e) => e.shadowRoot).length;
+    return log(tag + " url=" + location.href.slice(0, 120) + "\n  scope=" + (sc === document ? "document (aucune modale trouvée)" : sc.tagName + "." + (sc.className + "").slice(0, 60)) + " shadowRoots=" + shadows + " iframes=" + document.querySelectorAll("iframe").length +
       "\n  inputs=" + JSON.stringify(inputs) + "\n  boutons=" + JSON.stringify(btns) + "\n  texte=" + JSON.stringify(pageText().slice(0, 400)));
   }
   const setStatus = (status) => { chrome.storage.local.set({ status }); log("STATUS " + status); };
 
-  function input(test) {
-    return deepAll("input").find((i) => vis(i) && test(i));
+  // Zone de travail : la modale "Créer mon compte" (jamais le reste de la page / newsletter)
+  function scope() {
+    const d = deepAll("[role=dialog],[aria-modal=true],dialog").filter(vis);
+    return d.length ? d[d.length - 1] : document;
   }
-  const ph = (re) => (i) => re.test(norm(i.placeholder + " " + (i.getAttribute("aria-label") || "") + " " + i.name + " " + i.id));
+  function isNewsletter(el) {
+    let e = el;
+    for (let i = 0; i < 5 && e; i++, e = e.parentElement)
+      if (/newsletter|lettre d'information|abonn/.test(norm(e.textContent)) && e.textContent.length < 600) return true;
+    return false;
+  }
+  function labelOf(i) {
+    let txt = norm([i.placeholder, i.getAttribute("aria-label"), i.name, i.id, i.autocomplete].join(" "));
+    if (i.labels) for (const l of i.labels) txt += " " + norm(l.textContent);
+    let e = i.parentElement;
+    for (let k = 0; k < 4 && e; k++, e = e.parentElement) {
+      if (e.querySelectorAll("input").length > 1 || e.textContent.length > 150) break;
+      txt += " " + norm(e.textContent);
+    }
+    return txt;
+  }
+  function input(test) {
+    return deepAll("input", scope()).find((i) => vis(i) && i.type !== "checkbox" && !isNewsletter(i) && test(i));
+  }
+  const ph = (re) => (i) => re.test(labelOf(i));
 
   // Saisie caractère par caractère (compatible React / champs masqués)
   async function typeInto(el, text) {
@@ -45,7 +66,7 @@
 
   // Plus petit élément visible dont le texte correspond
   function byText(re, sel = "button,a,[role=button],[role=link],[role=option],label,div,span,p") {
-    const c = deepAll(sel).filter((e) => vis(e) && re.test(norm(e.textContent)));
+    const c = deepAll(sel, scope()).filter((e) => vis(e) && re.test(norm(e.textContent)));
     c.sort((a, b) => a.textContent.length - b.textContent.length);
     return c[0];
   }
@@ -80,7 +101,7 @@
   }
 
   async function toggleAll() {
-    const sw = deepAll("input[type=checkbox],[role=switch],[role=checkbox]");
+    const sw = deepAll("input[type=checkbox],[role=switch],[role=checkbox]", scope());
     for (const s of sw) {
       const on = s.checked === true || s.getAttribute("aria-checked") === "true";
       if (!on) { s.click(); await sleep(300); }
@@ -126,11 +147,11 @@
       return;
     }
     // Étape 2 : identité
-    const fn = input(ph(/sandrine|prenom|first/));
+    const fn = input(ph(/sandrine|prenom|first|given/));
     if (fn && !recent("s2", 6000)) {
       setStatus("Identité");
       await typeInto(fn, data.firstname);
-      const ln = input(ph(/dupuis|^nom|last|family/));
+      const ln = input(ph(/dupuis|\bnom\b|last|family/));
       if (ln) await typeInto(ln, data.lastname);
       const bd = input(ph(/jj|aaaa|naissance|birth/));
       if (bd) await typeInto(bd, data.birth.replace(/\D/g, ""));
@@ -146,7 +167,7 @@
       await typeInto(em, data.email);
       await typeInto(pw, data.password);
       await sleep(500);
-      if (clickable(/^(suivant|continuer|creer mon compte|creer un compte|valider)$/)) await mark("s1");
+      if (clickable(/^(suivant|continuer|creer mon compte|creer un compte|valider|s.inscrire|inscription|creer)$/)) await mark("s1");
       else setStatus("E-mail/mot de passe saisis : cliquez sur le bouton de validation");
       return;
     }
