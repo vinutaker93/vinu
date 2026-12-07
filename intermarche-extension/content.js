@@ -172,8 +172,9 @@
       return;
     }
     // Page d'accueil : ouvrir la création de compte
-    if (!em && !pw && !recent("s0", 5000) && (t.includes("creer mon compte") || t.includes("creer un compte") || t.includes("creer mon espace"))) {
-      if (clickable(/creer (mon|un) (compte|espace)/)) await mark("s0");
+    if (!em && !pw && !recent("s0", 5000) && t.includes("pas encore de compte")) {
+      setStatus("Accueil : « Créer mon compte »");
+      if (clickable(/^creer mon compte$/)) await mark("s0"); // jamais "compte entreprise"
     }
   }
 
