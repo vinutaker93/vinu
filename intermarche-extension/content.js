@@ -70,7 +70,14 @@
     await log("clic: " + norm(t.textContent).slice(0, 40));
     return true;
   }
+  const CARD_RE = /\b\d{4}\s\d{4}\s\d{4}\s\d{4}\s\d{3}\b/;
+  function findCardStrict() {
+    const m = (document.body.innerText || "").match(CARD_RE);
+    return m ? m[0] : null;
+  }
   function findCard() {
+    const strict = findCardStrict();
+    if (strict) return strict;
     const txt = (document.body.innerText || "").replace(/(\d)\s(?=\d)/g, "$1");
     const m = txt.match(/\b\d{12,19}\b/);
     if (m) return m[0];
@@ -103,18 +110,88 @@
   }
   chrome.storage.onChanged.addListener((c) => { if (c.dumpReq) snapshot("DIAGNOSTIC"); });
 
+  async function sendDiscord(data, card) {
+    if (!data.webhook) return { ok: false, error: "pas de webhook" };
+    const body = {
+      username: "Intermarché",
+      embeds: [{
+        title: "✅ Compte Intermarché créé",
+        color: 0x2ecc71,
+        fields: [
+          { name: "📧 E-mail", value: "`" + data.email + "`" },
+          { name: "🔑 Mot de passe", value: "||`" + data.password + "`||" },
+          { name: "💳 Carte de fidélité", value: card ? "`" + card + "`" : "non trouvée" },
+        ],
+        timestamp: new Date().toISOString(),
+      }],
+    };
+    return chrome.runtime.sendMessage({ type: "discord", url: data.webhook, body });
+  }
+
+  // Phases après la création : connexion puis lecture du numéro de carte
+  async function loginCard(data, phase, st, act, go) {
+    if (has(/^renforcez la securite/)) { if (await click(/^plus tard$/)) act(); return; }
+
+    const pw = deepAll("input[type=password]").find((i) => inView(i, true));
+    const em = deepAll("input").find((i) => inView(i, true) && i.type !== "password" &&
+      (i.type === "email" || /mail|user|login|identifiant/.test(norm(i.name + " " + i.id + " " + i.placeholder + " " + (i.getAttribute("aria-label") || "")))));
+    if (phase === "login" && (pw || em)) {
+      go("Connexion");
+      if (em) await typeInto(em, data.email);
+      if (pw) await typeInto(pw, data.password);
+      await sleep(400);
+      if (await click(/^(se connecter|connexion|continuer|suivant|valider)$/, BTN, true)) {
+        await chrome.storage.local.set({ loginSubmitted: true, phaseStart: Date.now() });
+        act();
+      }
+      return;
+    }
+    if (phase === "login") {
+      if (has(/^connectez-vous/) && (await click(/connexion avec votre e-mail/, BTN + ",div"))) { act(); return; }
+      if (await click(/^se connecter$/)) { act(); return; }
+      const waited = Date.now() - (st.phaseStart || 0);
+      if ((st.loginSubmitted && waited > 7000) || waited > 20000) {
+        await chrome.storage.local.set({ phase: "card", phaseStart: Date.now() });
+        await log("→ phase carte");
+      }
+      return;
+    }
+    // phase carte : ouvrir « Carte de fidélité » dans l'en-tête et lire le numéro
+    go("Lecture du numéro de carte");
+    const card = findCardStrict();
+    if (card) {
+      await chrome.storage.local.set({ card });
+      const r = await sendDiscord(data, card);
+      await chrome.storage.local.set({
+        running: false, phase: "done",
+        status: "Compte créé ✔ carte " + card + (r && r.ok ? " — envoyé sur Discord ✔" : " — Discord: " + ((r && (r.error || r.status)) || "non envoyé")),
+      });
+      await log("FIN carte=" + card + " discord=" + JSON.stringify(r));
+      return;
+    }
+    if (Date.now() - (st.phaseStart || 0) > 60000) {
+      await chrome.storage.local.set({ running: false, phase: "done", status: "Numéro de carte introuvable (voir logs)" });
+      return;
+    }
+    if (await click(/^carte de fidelite$/)) { act(); return; }
+    if (await click(/^compte$/)) act();
+  }
+
   let lastStep = "", lastAct = 0, lastSnap = 0;
   async function step() {
-    const { running, data } = await chrome.storage.local.get(["running", "data"]);
+    const st = await chrome.storage.local.get(["running", "data", "phase", "phaseStart", "loginSubmitted"]);
+    const { running, data } = st;
     if (!running || !data) return;
     if (Date.now() - lastAct < 1800) return;
     const act = () => (lastAct = Date.now());
     const go = (name) => { if (name !== lastStep) { lastStep = name; setStatus(name); } };
+    if (st.phase === "login" || st.phase === "card") { await loginCard(data, st.phase, st, act, go); return; }
 
     if (has(/^felicitations/)) {
-      const card = findCard();
-      await chrome.storage.local.set({ running: false, status: "Compte créé ✔" + (card ? "" : " (numéro de carte non trouvé)"), ...(card ? { card } : {}) });
-      await log("FIN. carte=" + card);
+      go("Compte créé : connexion");
+      await chrome.storage.local.set({ phase: "login", phaseStart: Date.now(), loginSubmitted: false });
+      await log("Compte créé → phase connexion");
+      if (await click(/^se connecter$/)) act();
       return;
     }
     if (has(/^recevez les offres/)) {
