@@ -53,8 +53,16 @@
     el.dispatchEvent(new Event("change", { bubbles: true }));
     el.dispatchEvent(new Event("blur", { bubbles: true }));
   }
-  async function click(re, sel = BTN) {
-    const e = pick(re, sel);
+  async function click(re, sel = BTN, anyY = false) {
+    let e = pick(re, sel);
+    if (!e && anyY) { // bouton sous la ligne de flottaison : on le cherche hors écran (x seulement) puis on scrolle
+      e = deepAll(sel).filter((x) => {
+        const r = x.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 && r.left + r.width / 2 >= 0 && r.left + r.width / 2 <= innerWidth &&
+          (!x.checkVisibility || x.checkVisibility({ visibilityProperty: true })) && re.test(norm(x.textContent));
+      })[0];
+      if (e) { e.scrollIntoView({ block: "center" }); await sleep(300); }
+    }
     if (!e) { await log("introuvable (à l'écran): " + re); return false; }
     const t = e.closest("button,a,[role=button]") || e;
     if (t.disabled || t.getAttribute("aria-disabled") === "true") { await log("désactivé: " + norm(t.textContent).slice(0, 30)); return false; }
@@ -152,7 +160,7 @@
       await typeInto(em, data.email);
       await typeInto(pw, data.password);
       await sleep(500);
-      if (await click(/^(suivant|continuer|creer mon compte|valider|s.inscrire|creer)$/)) act();
+      if (await click(/^continuer$/, BTN, true)) act();
       return;
     }
     if (has(/pas encore de compte/)) { go("Accueil : Créer mon compte"); if (await click(/^creer mon compte$/)) act(); return; }
